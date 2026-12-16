@@ -23,8 +23,9 @@ test('same number of sheets prefers shorter joins', () => {
   const p=Layout.plan({...base,width:414,pixelsX:1000,pixelsY:400});
   assert.equal(p.count, 2);
   assert.equal(p.direction,'landscape');
-  const tie=Layout.plan({...base,width:475,pixelsX:1000,pixelsY:500});
-  assert.deepEqual(tie.options.map(o=>o.count),[3,4]);
+  const tie=Layout.plan({...base,width:390,pixelsX:390,pixelsY:410});
+  assert.deepEqual(tie.options.map(o=>o.count),[6,6]);
+  assert.equal(tie.direction,'landscape');
   const skinny=Layout.plan({...base,width:280,pixelsX:1000,pixelsY:800});
   assert.equal(skinny.direction, 'portrait');
 });
@@ -80,7 +81,7 @@ test('PDF xref byte offsets and stream sizes are exact with binary content', () 
   const plan = Layout.plan(base);
   for (const raw of [Press.proof(plan),Press.poster(plan,demoImage),Press.poster(plan,demoImage,5)]) {
     const file=Buffer.from(raw).toString('latin1');
-    assert.match(file,/^%PDF-1\.4/);
+    assert.match(file,/^%PDF-1\.7/);
     assert.match(file,/\/PrintScaling \/None/);
     const start = +(file.match(/startxref\n(\d+)\n%%EOF/)[1]);
     assert.equal(file.slice(start,start+4),'xref');
@@ -104,4 +105,39 @@ test('one XObject per document and replacement sheets retain labels', () => {
   assert.match(page,/B2    \/    5 of 6/); assert.match(page,/\/Count 1 /);
   assert.throws(()=>Press.poster(plan,demoImage,6));
   assert.throws(()=>Press.poster(plan,{...demoImage,bytes:null}));
+});
+
+test('a six-sheet A4 budget can fit a slightly wider example without an extra page', () => {
+  const p=Layout.fit(base,6);
+  near(p.width,554); near(p.height,443.2);
+  assert.equal(p.count,6);assert.equal(p.direction,'portrait');
+  for (const bad of [NaN,-1,0,1.5,145]) assert.throws(()=>Layout.fit(base,bad));
+  assert.throws(()=>Layout.fit({pixelsX:1,pixelsY:400},4),/More sheets/);
+  for (const dims of [[1,500],[500,1]]) {
+    const thin=Layout.fit({pixelsX:dims[0],pixelsY:dims[1],paper:'A5',margin:30,overlap:20},144);
+    near(Math.max(thin.width,thin.height),5000);
+    assert.ok(thin.count<=144);
+  }
+});
+test('the budget result matches an independent exhaustive scan, including unused sheets', () => {
+  for (const [paper,dimensions] of Object.entries(Layout.sizes)) {
+    for(const orientation of ['portrait','landscape','auto']) {
+      for(let budget=1;budget<=36;budget++) {
+        const margin=10+budget%21,overlap=budget%16;
+        const pixelsX=125+budget*31,pixelsY=503;
+        const p=Layout.fit({pixelsX,pixelsY,paper,orientation,margin,overlap},budget);
+        let maximum=0;
+        for(const direction of ['landscape','portrait']) {
+          if(orientation!=='auto' && orientation!==direction)continue;
+          const [w,h]=direction==='portrait'?dimensions:[dimensions[1],dimensions[0]];
+          for(let i=1;i<=budget;i++)for(let j=1;j*i<=budget;j++) {
+            const width=i*(w-2*margin)-(i-1)*overlap;
+            const height=j*(h-2*margin)-(j-1)*overlap;
+            maximum=Math.max(maximum,Math.min(width,5000,Math.min(height,5000)*pixelsX/pixelsY));
+          }
+        }
+        near(p.width,maximum);assert.ok(p.count<=budget);
+      }
+    }
+  }
 });

@@ -37,7 +37,7 @@ const Press = (() => {
         ' >> /Contents ' + (objects.length + 2) + ' 0 R >>');
       add('<< /Length ' + content.length + ' >>\nstream\n',content,'\nendstream');
     }
-    const header = new Uint8Array([37,80,68,70,45,49,46,52,10,37,224,225,226,227,10]);
+    const header = new Uint8Array([37,80,68,70,45,49,46,55,10,37,224,225,226,227,10]);
     const parts = [header], offsets = [];
     let position = header.length;
     function push(chunk) {
@@ -91,9 +91,11 @@ const Press = (() => {
       line(x2+.5,y2-overlap,x2+2.5,y2-overlap,.8);
     }
     // Labels always occupy the outside page border, not the trim area.
-    text(13, 5.6, tile.id + '    /    ' + (tile.index+1) + ' of ' + count, 8, true);
-    text(pw-60,5.6,plan.paper + '    /    PRINT AT 100%',7);
-    text(13,ph-4,'Paperjig    /    ' + x.count + ' x ' + y.count + ' sheets    /    ' +
+    const titleY=Math.min(15,y1-4.4);
+    const footerY=ph-Math.min(13,y1-6);
+    text(13,titleY,tile.id + '    /    ' + (tile.index+1) + ' of ' + count, 8, true);
+    text(pw-60,titleY,plan.paper + '    /    PRINT AT 100%',7);
+    text(13,footerY,'Paperjig    /    ' + x.count + ' x ' + y.count + ' sheets    /    ' +
       (count === 1 ? 'no seams' : n(overlap)+' mm overlap'),7);
     return value();
   }

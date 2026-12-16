@@ -21,19 +21,22 @@ const Layout = (() => {
     } while (index >= 0);
     return label;
   }
-  function plan({ width, pixelsX, pixelsY, paper = 'A4', orientation = 'auto',
-    margin = 10, overlap = 8 }) {
+  function validate({pixelsX,pixelsY,paper,orientation,margin,overlap}) {
     if (!Object.hasOwn(sizes, paper)) throw Error('Select a supported paper size.');
     if (![...axes, 'auto'].includes(orientation)) throw Error('Choose a paper orientation.');
     if (!Number.isSafeInteger(pixelsX) || pixelsX < 1 ||
         !Number.isSafeInteger(pixelsY) || pixelsY < 1) throw Error('Image dimensions are missing.');
-    const height = width * pixelsY / pixelsX;
-    if (![width, height].every(n => Number.isFinite(n) && n >= 10 - 1e-8 && n <= 5000 + 1e-8))
-      throw Error('Both poster sides must be between 1 and 500 cm (0.40 to 196.85 in).');
     if (!Number.isFinite(margin) || margin < 10 || margin > 30)
       throw Error('Use a margin from 10 to 30 mm.');
     if (!Number.isFinite(overlap) || overlap < 0 || overlap > 20)
       throw Error('Use an overlap from 0 to 20 mm.');
+  }
+  function plan({ width, pixelsX, pixelsY, paper = 'A4', orientation = 'auto',
+    margin = 10, overlap = 8 }) {
+    validate({pixelsX,pixelsY,paper,orientation,margin,overlap});
+    const height = width * pixelsY / pixelsX;
+    if (![width, height].every(n => Number.isFinite(n) && n >= 10 - 1e-8 && n <= 5000 + 1e-8))
+      throw Error('Both poster sides must be between 1 and 500 cm (0.40 to 196.85 in).');
     const options = axes.map(direction => {
       let [pw, ph] = sizes[paper];
       if (direction === 'landscape') [pw, ph] = [ph, pw];
@@ -58,8 +61,31 @@ const Layout = (() => {
     return { width, height, paper, pw, ph, margin, overlap, direction, count,
       options, best, x, y, tiles, ppi: pixelsX * 25.4 / width };
   }
+  // Inverse of the normal layout problem. For each possible number of
+  // columns the tallest affordable grid dominates every shorter grid.
+  function fit({pixelsX,pixelsY,paper='A4',orientation='auto',margin=10,overlap=8},budget) {
+    if (!Number.isInteger(budget) || budget < 1 || budget > sheetLimit)
+      throw Error('Choose a whole number from 1 to 144.');
+    validate({pixelsX,pixelsY,paper,orientation,margin,overlap});
+    const ratio=pixelsX/pixelsY;
+    let widest=0;
+    for (const direction of axes) {
+      if (orientation!=='auto' && orientation!==direction) continue;
+      let [pw,ph]=sizes[paper];
+      if (direction==='landscape') [pw,ph]=[ph,pw];
+      for(let cols=1;cols<=budget;cols++) {
+        const rows=Math.floor(budget/cols);
+        const maxW=Math.min(5000,cols*(pw-2*margin-overlap)+overlap);
+        const maxH=Math.min(5000,rows*(ph-2*margin-overlap)+overlap);
+        widest=Math.max(widest,Math.min(maxW,maxH*ratio));
+      }
+    }
+    if (widest<10-1e-8 || widest/ratio<10-1e-8)
+      throw Error('More sheets are needed to keep both sides at least 1 cm.');
+    return plan({width:widest,pixelsX,pixelsY,paper,orientation,margin,overlap});
+  }
   const unit = name => name === 'in' ? 25.4 : 10;
   const show = (mm, name='cm') => String(Number((mm / unit(name)).toFixed(2)));
-  return { plan, sizes, unit, show, rowID, sheetLimit };
+  return { plan, fit, sizes, unit, show, rowID, sheetLimit };
 })();
 if (typeof module !== 'undefined') module.exports = Layout;
