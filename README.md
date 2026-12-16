@@ -2,7 +2,9 @@
 
 Print one image as a **full-size poster across multiple sheets** of A4, Letter or other everyday paper. Paperjig turns a JPEG, PNG or WebP into a tiled PDF with numbered pages, trim marks and adjustable overlap. It runs offline in a single HTML file.
 
-**[Download Paperjig.html](https://github.com/hailrakedofa/paperjig/raw/refs/heads/main/Paperjig.html)** · [See the six-sheet preview](docs/sheets.png) · [Read the design brief](DESIGN.md)
+**[Get Paperjig.html](https://github.com/hailrakedofa/paperjig/blob/main/Paperjig.html)** → click **Download raw file** (↓). The separate **Raw** link displays the source as text.
+
+[See the six-sheet preview](docs/sheets.png) · [Read the design brief](DESIGN.md)
 
 ![Paperjig showing the original Alpine illustration at 55 by 44 centimetres on six A4 sheets, alongside print controls.](docs/workbench.png)
 
