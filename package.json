@@ -1,0 +1,13 @@
+{
+  "name": "paperjig",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Offline image-to-poster PDF tiling for ordinary printers",
+  "scripts": {
+    "test": "node --test",
+    "build": "node tools/build.js",
+    "check": "node tools/build.js --check"
+  },
+  "engines": { "node": ">=20" }
+}
