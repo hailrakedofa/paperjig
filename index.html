@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f3">
+  <meta name="description" content="Print an image as an exact-size poster across several A4, Letter or other sheets, offline. Download a tiled PDF with trim marks and overlap.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23244fe7' width='32' height='32' rx='7'/%3E%3Cpath fill='white' d='M6 6h9v9H6zm11 0h9v9h-9zM6 17h9v9H6zm11 0h9l-9 9z'/%3E%3C/svg%3E">
+  <title>Paperjig · Poster tiler</title>
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true">
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3M12 15V3m-5 5 5-5 5 5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0110 0v3M5 10h14v11H5zM12 14v3"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.4a2.8 2.8 0 015.6 0c0 1.9-2.8 2-2.8 4M12 16.6v.1"/></symbol>
+    <symbol id="i-poster" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m4 16 5-6 4 4 3-3 5 6"/><circle cx="15" cy="8.5" r="1"/></symbol>
+    <symbol id="i-sheets" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 15.1-.8l1 3.3M20 5v7h-7M4 13a8 8 0 0014.3 4.6"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 8H7a5 5 0 000 10h3m4 0h3a5 5 0 000-10h-3M7.5 13h9"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3M12 3v12m-5-5 5 5 5-5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><path d="m3 15 12-12 6 6L9 21zM7 11l3 3m0-6 2 2m1-5 3 3"/></symbol>
+  </svg>
+  <header class="mast">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M1 1h15v15H1zm19 0h15v15H20zM1 20h15v15H1z"/><path fill="#ff5b2e" d="M20 20h15L20 35z"/></svg>
+      <h1>Paperjig</h1><span class="tagline">Poster tiler</span>
+    </div>
+    <div class="actions">
+      <span class="local"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Images stay on your device</span>
+      <button id="help" class="btn soft"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg>Print guide</button>
+    </div>
+  </header>
+  <main class="workspace" id="workspace">
+    <section class="board" aria-label="Poster preview">
+      <div class="toolbar">
+        <button class="btn dark" id="open"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Open image</button>
+        <input type="file" hidden id="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+        <div class="switch" role="group" aria-label="Preview">
+          <button id="assembled" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-poster"/></svg>Poster</button>
+          <button id="exploded" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-sheets"/></svg>Sheets</button>
+        </div>
+        <button class="btn soft" id="rotate" title="Rotate clockwise by 90 degrees" aria-label="Rotate clockwise"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg><span>Rotate</span></button>
+      </div>
+      <div class="artboard" id="artboard" aria-describedby="tip">
+        <div class="art" id="art">
+          <div class="ruler wide" aria-hidden="true"><span id="measureX"></span></div>
+          <div class="ruler tall" aria-hidden="true"><span id="measureY"></span></div>
+          <div id="pieces" role="group" aria-label="Inspect a sheet. Use arrow keys to move and Enter to open."></div>
+        </div>
+        <div class="drop"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Drop your image here</div>
+      </div>
+      <div class="filebar">
+        <img id="thumbnail" alt="" width="38" height="38">
+        <div class="fileinfo"><b id="filename">Alpine · Sample poster</b><span id="pixels"></span></div>
+        <span id="tip">Drop or paste an image</span>
+        <button class="text-btn" id="sample" hidden>Use sample</button>
+      </div>
+    </section>
+    <aside class="setup" aria-labelledby="setupTitle">
+      <div class="row heading"><h2 id="setupTitle">Print setup</h2><button class="text-btn" id="reset">Reset</button></div>
+      <form id="settings" novalidate>
+        <div class="row size-title">
+          <h3>Finished size</h3>
+          <div class="switch compact" role="group" aria-label="Display units">
+            <button type="button" id="cm" aria-pressed="true">cm</button>
+            <button type="button" id="in" aria-pressed="false">in</button>
+          </div>
+        </div>
+        <div class="pair inputs">
+          <label>Width<span class="field"><input id="width" type="number" step="any" inputmode="decimal" required aria-describedby="unitW"><span id="unitW">cm</span></span></label>
+          <svg class="icon link" aria-hidden="true"><use href="#i-link"/></svg>
+          <label>Height<span class="field"><input id="height" type="number" step="any" inputmode="decimal" required aria-describedby="unitH"><span id="unitH">cm</span></span></label>
+        </div>
+        <div class="size-meta">
+          <div class="resolution" id="resolution"><span class="dot"></span><span id="dpi"></span></div>
+          <button class="text-btn" type="button" id="fit" aria-haspopup="dialog">Fit to sheets</button>
+        </div>
+        <div class="paper">
+          <label for="paper" class="section-label">Paper size</label>
+          <div class="select">
+            <select id="paper" aria-label="Paper size"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+          </div>
+          <div id="directionTitle" class="label">Sheet orientation</div>
+          <div class="switch full" role="group" aria-labelledby="directionTitle">
+            <button type="button" id="auto" aria-pressed="true">Auto</button>
+            <button type="button" id="portrait" aria-pressed="false"><span class="page-icon"></span>Portrait</button>
+            <button type="button" id="landscape" aria-pressed="false"><span class="page-icon horizontal"></span>Landscape</button>
+          </div>
+        </div>
+        <details id="finishing">
+          <summary><span>Margins &amp; overlap</span><span class="hint" id="finishValue">10 / 8 mm</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+          <div class="pair">
+            <label>Min. margin<span class="field"><input id="margin" type="number" step="any" min="10" max="30" required value="10" inputmode="decimal"><span>mm</span></span></label>
+            <label>Overlap<span class="field"><input id="overlap" type="number" step="any" min="0" max="20" required value="8" inputmode="decimal"><span>mm</span></span></label>
+          </div>
+          <p class="small">The image sits inside the margin. Short registration ticks and labels print outside it.</p>
+          <label class="check"><input type="checkbox" id="lossless"><span>Lossless PDF for lines and text<span class="small" id="qualityNote">Larger files. Photos use JPEG by default.</span></span></label>
+        </details>
+      </form>
+      <div class="result">
+        <p id="error" role="alert" hidden></p>
+        <div class="row total">
+          <div><strong id="count"></strong><span id="layout"></span></div>
+          <button id="mini" type="button" aria-label="Show all sheets" title="Show the sheet layout"><span id="diagram"></span></button>
+        </div>
+        <div id="savings" hidden></div>
+        <button class="btn primary" id="save"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download PDF</span></button>
+        <button class="text-btn proof" id="proof"><svg class="icon" aria-hidden="true"><use href="#i-ruler"/></svg>Get a scale test sheet</button>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    <span id="privacy">Offline · No uploads</span>
+    <span>Print at <b>Actual size (100%)</b>, not Fit to page.</span>
+  </footer>
+  <dialog id="budget" aria-labelledby="budgetTitle">
+    <div class="row"><h2 id="budgetTitle">Fit to sheets</h2><button class="btn close" data-close aria-label="Close sheet calculator"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p class="small">Find the largest print that fits your paper supply. Your image proportions, margins and overlap will stay the same.</p>
+    <label for="limit">Maximum sheets <span id="budgetPaper"></span></label>
+    <div class="budget-line">
+      <input id="limit" type="number" inputmode="numeric" min="1" max="144" step="1" required>
+      <div class="switch compact" role="group" aria-label="Maximum sheet presets">
+        <button data-limit="1">1</button><button data-limit="2">2</button><button data-limit="4">4</button><button data-limit="6">6</button><button data-limit="9">9</button><button data-limit="12">12</button>
+      </div>
+    </div>
+    <div class="budget-result" aria-live="polite" aria-atomic="true">
+      <strong id="bestDimensions"></strong><span id="budgetPlan"></span>
+    </div>
+    <button class="btn primary" id="applyFit">Use this size</button>
+  </dialog>
+  <dialog id="guide" aria-labelledby="guideTitle">
+    <div class="row"><h2 id="guideTitle">From file to wall</h2><button class="btn close" data-close aria-label="Close print guide"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <ol>
+      <li><b>Choose an image and a size.</b> Open, drop or paste a JPEG, PNG or WebP. Width and height stay linked. Have limited paper? Use Fit to sheets to find the largest size. Transparent areas print white. Animated images use the first frame.</li>
+      <li><b>Check the paper.</b> Select the paper in your printer. Auto compares both orientations. Margins are a minimum; tiles are centered to avoid tiny strips. Try a larger margin if the trim marks clip.</li>
+      <li><b>Test the scale.</b> Print the test sheet at Actual size (100%) on the chosen paper. Disable Fit, shrink and borderless expansion. Measure the 10 cm and 4 in lines before printing the poster.</li>
+      <li><b>Print single-sided.</b> Your poster PDF contains only the sheets. Keep the same settings. Select any tile in the preview to reprint that sheet.</li>
+      <li><b>Trim, match and tape.</b> Note each sheet ID on the back first. Cut along the long corner marks. Put A1 at the top left; numbers go right, letters go down. Short ticks mark the overlap. Match the repeated picture at each seam, then tape the backs.</li>
+    </ol>
+    <p class="small">Images stay on this device. Up to 24 MiB, 20 megapixels and 8,192 px per side. Use a smaller image if your device runs out of memory.</p>
+    <button class="btn primary" id="guideProof"><svg class="icon" aria-hidden="true"><use href="#i-ruler"/></svg>Download test sheet</button>
+  </dialog>
+  <dialog id="inspect" aria-labelledby="inspectTitle">
+    <div class="row"><h2 id="inspectTitle">Sheet</h2><button class="btn close" data-close aria-label="Close sheet preview"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="sheetView"><canvas id="pagePreview" aria-label="Selected print sheet"></canvas></div>
+    <div class="row navigation">
+      <button class="btn soft" id="prev" aria-label="Previous sheet"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+      <span id="pageNumber" aria-live="polite"></span>
+      <button class="btn soft" id="next" aria-label="Next sheet"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>
+    <p class="small reprint">For reprinting, not redacting: the PDF embeds the whole image and shows only this sheet.</p>
+    <button class="btn primary" id="single"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download sheet</span></button>
+  </dialog>
+  <div class="sr" id="live" aria-live="polite" aria-atomic="true"></div>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <noscript>Enable JavaScript to tile the image on this device.</noscript>
+  <script src="src/layout.js"></script>
+  <script src="src/print.js"></script>
+  <script src="src/art.js"></script>
+  <script src="src/ui.js"></script>
+</body>
+</html>
