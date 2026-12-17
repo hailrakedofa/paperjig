@@ -53,14 +53,24 @@ def verify_poster(doc, png=False, only=None):
         assert f"{TILES[index]} / {index+1} of 6" in caption, caption
         assert "8 mm overlap" in caption and "PRINT AT 100%" in caption
         (image,) = page.get_images()
-        assert image[2:4] == ((500, 400) if png else (3300, 2640))
+        width, height = (500, 400) if png else (3300, 2640)
+        left, top, right, bottom = 0, 0, width, height
+        if only is not None:
+            # Fixed reference windows for the 55 x 44 cm, 8 mm overlap job.
+            if png:
+                left, right = [(0, 172), (164, 336), (328, 500)][col]
+                top, bottom = [(0, 204), (196, 400)][row]
+            else:
+                left, top = col * 1084, row * 1296
+                right, bottom = left + 1132, top + 1344
+        assert image[2:4] == (right - left, bottom - top)
         assert image[-1] == ("FlateDecode" if png else "DCTDecode")
         resource_ids.add(image[0])
         (placed,) = page.get_image_rects(image[0])
-        near(placed.width * MM, 550)
-        near(placed.height * MM, 440)
-        near(placed.x0 * MM, margin_x - col * (span_x - 8))
-        near(placed.y0 * MM, margin_y - row * (span_y - 8))
+        near(placed.width * MM, (right - left) * 550 / width)
+        near(placed.height * MM, (bottom - top) * 440 / height)
+        near(placed.x0 * MM, margin_x - col * (span_x - 8) + left * 550 / width)
+        near(placed.y0 * MM, margin_y - row * (span_y - 8) + top * 440 / height)
         crop = re.search(rb"([0-9. ]+) re W n", page.read_contents())
         assert crop
         for value, expected in zip(crop.group(1).split(), (margin_x, margin_y, span_x, span_y)):
@@ -78,8 +88,10 @@ def verify_poster(doc, png=False, only=None):
     assert len(resource_ids) == 1
     if png:
         raw = doc.xref_stream(resource_ids.pop())
-        assert len(raw) == 500 * 400 * 3
-        assert raw[:3] == b'\xff\xff\xff'  # transparent corner is printed white
+        with Image.open(io.BytesIO(fixture()['buffer'])) as source:
+            white = Image.new('RGB', source.size, 'white')
+            white.paste(source, mask=source.getchannel('A'))
+        assert raw == white.crop((left, top, right, bottom)).tobytes()
 
 
 def verify_proof(doc, size, assembly):
@@ -252,6 +264,12 @@ def exercise(browser, out, screenshots):
     assert 'Low resolution' in desktop.inner_text('#dpi')
     with download(desktop, '#save', 'Test-chart-3x2-A4.pdf') as doc:
         verify_poster(doc, png=True)
+    for index, label in enumerate(TILES):
+        desktop.click(f'#pieces button:nth-child({index+1})')
+        with download(desktop, '#single', f'Test-chart-{label}-A4.pdf') as doc:
+            verify_poster(doc, png=True, only=index)
+        desktop.keyboard.press('Escape')
+    print("✓ Every lossless A4 reprint matches its exact source pixels and physical placement")
     # A 12 × 12 layout at the precise physical boundary. This fixture is
     # untextured so its full-resolution lossless image should be very small.
     desktop.set_input_files('#file',fixture(size=(548,809)))

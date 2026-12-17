@@ -356,11 +356,18 @@
       label.textContent='Preparing PDF…';
       try {
         const lossless=$('lossless').checked;
-        if(!state.encoded||state.encoded.lossless!==lossless)
-          state.encoded=await Press.encode(state.image,lossless);
-        const output=Press.poster(p,state.encoded,only?state.active:null);
+        const index=state.active;
+        let output;
+        if(only) {
+          // A reprint never reads or replaces the full-poster cache.
+          output=await Press.reprint(p,state.image,lossless,index);
+        } else {
+          if(!state.encoded||state.encoded.lossless!==lossless)
+            state.encoded=await Press.encode(state.image,lossless);
+          output=Press.poster(p,state.encoded);
+        }
         const stem=state.name.replace(/\.[a-z0-9]+$/i,'').replace(/[^\p{L}\p{N}_-]+/gu,'-').slice(0,75) || 'Poster';
-        const tag=only?p.tiles[state.active].id:p.x.count+'x'+p.y.count;
+        const tag=only?p.tiles[index].id:p.x.count+'x'+p.y.count;
         download(output,'Paperjig-'+stem+'-'+tag+'-'+p.paper+'.pdf');
         notice('PDF ready · Print at Actual size (100%).');
       } finally {label.textContent=normal;}
