@@ -146,6 +146,7 @@ def verify_isolation(page, download):
         for lossless in (True, False):
             page.set_checked('#lossless', lossless)
             page.click('#pieces button:nth-child(5)')
+            assert page.inner_text('#reprintNote') == 'The PDF is cropped to B2. No overlap.'
             with download(page, '#single', 'B2-Letter.pdf') as doc:
                 assert doc.page_count == 1 and not doc.embfile_count()
                 sheet = doc[0]
@@ -252,7 +253,9 @@ def exercise(browser, out, screenshots):
     assert desktop.inner_text('#inspectTitle') == 'Sheet B2'
     desktop.keyboard.press('ArrowRight')
     assert desktop.is_disabled('#next')
+    assert 'cropped to B3' in desktop.inner_text('#reprintNote')
     desktop.keyboard.press('ArrowLeft')
+    assert desktop.inner_text('#reprintNote') == 'The PDF is cropped to B2, including the 8 mm overlap.'
     with download(desktop, '#single', 'Alpine-B2-A4.pdf') as doc:
         verify_poster(doc, only=4)
     desktop.keyboard.press('Escape')
@@ -305,6 +308,11 @@ def exercise(browser, out, screenshots):
     desktop.fill('#limit', '1')
     desktop.keyboard.press('Enter')
     assert desktop.inner_text('#count') == '1 sheet'
+    desktop.click('#pieces button:first-child')
+    assert 'entire image' in desktop.inner_text('#reprintNote')
+    with download(desktop, '#single', 'Alpine-A1-A4.pdf') as doc:
+        assert doc.page_count == 1 and doc[0].get_images()[0][2:4] == (3300, 2640)
+    desktop.keyboard.press('Escape')
     desktop.click('#fit')
     desktop.fill('#limit','144')
     desktop.click('#applyFit')

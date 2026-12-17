@@ -316,6 +316,8 @@
     text('inspectTitle','Sheet '+t.id);
     text('pageNumber',(t.index+1)+' of '+p.count+' · '+p.paper+' '+p.direction);
     $('single').querySelector('span').textContent='Download '+t.id+' only';
+    text('reprintNote', p.count===1 ? 'This sheet contains the entire image.' :
+      'The PDF is cropped to '+t.id+(p.overlap ? ', including the '+p.overlap+' mm overlap.' : '. No overlap.'));
     $('prev').disabled=state.busy||state.active===0;
     $('next').disabled=state.busy||state.active===p.count-1;
     const canvas=$('pagePreview'),s=1400/Math.max(p.pw,p.ph);
