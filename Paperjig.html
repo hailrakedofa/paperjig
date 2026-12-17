@@ -429,8 +429,8 @@ dialog .reprint {font-size:12px;margin:0 0 13px}
       <span id="pageNumber" aria-live="polite"></span>
       <button class="btn soft" id="next" aria-label="Next sheet"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
     </div>
-    <p class="small reprint">For reprinting, not redacting: the PDF embeds the whole image and shows only this sheet.</p>
-    <button class="btn primary" id="single"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download sheet</span></button>
+    <p id="reprintNote" class="small reprint"></p>
+    <button class="btn primary" id="single" aria-describedby="reprintNote"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download sheet</span></button>
   </dialog>
   <div class="sr" id="live" aria-live="polite" aria-atomic="true"></div>
   <div id="notice" role="status" aria-live="polite" hidden></div>
@@ -529,8 +529,8 @@ const Layout = (() => {
 if (typeof module !== 'undefined') module.exports = Layout;
 </script>
   <script>
-/* A compact, binary-safe PDF writer. A single opaque image is reused on every
-   sheet. All trim and registration marks stay outside the artwork. */
+/* A full poster shares one image across pages. A reprint encodes only
+   the selected sheet. Trim and registration marks stay outside the art. */
 const Press = (() => {
   const pt = mm => mm * 72 / 25.4;
   const n = value => String(+value.toFixed(5));
@@ -599,12 +599,13 @@ const Press = (() => {
     }
     return { ops, text, line, value: () => ops.join('\n') + '\n' };
   }
-  function sheet(plan, tile) {
-    const { x, y, width, height, ph, count, overlap, pw } = plan;
+  function sheet(plan, tile, artwork = plan) {
+    const { x, y, ph, count, overlap, pw } = plan;
+    const { width, height, left = 0, top = 0 } = artwork;
     const { ops, text, line, value } = page(plan);
     const x1 = x.offset, x2 = x1 + x.span, y1 = y.offset, y2 = y1 + y.span;
     ops.push('q', [x1, ph-y2, x.span, y.span].map(mm).join(' ') + ' re W n',
-      [width,0,0,height,x1-tile.left,ph-y1+tile.top-height].map(mm).join(' ') + ' cm',
+      [width,0,0,height,x1-tile.left+left,ph-y1+tile.top-top-height].map(mm).join(' ') + ' cm',
       '/Art Do','Q');
     for (const xx of [x1,x2]) {
       line(xx,y1-4,xx,y1-1); line(xx,y2+1,xx,y2+4);
@@ -631,9 +632,35 @@ const Press = (() => {
     return value();
   }
   function poster(plan, image, only = null) {
-    if (only !== null && (!Number.isInteger(only) || !plan.tiles[only])) throw Error('Unknown sheet.');
-    const tiles = only === null ? plan.tiles : [plan.tiles[only]];
-    return documentBytes(plan, tiles.map(tile => sheet(plan,tile)),image);
+    // Never accept the former clip-only signature with a full encoded image.
+    if (only !== null) throw Error('Use reprint for an individual sheet.');
+    return documentBytes(plan, plan.tiles.map(tile => sheet(plan,tile)),image);
+  }
+  // A trim can cut through a source pixel. Keep every intersecting cell at
+  // its original scale, snapping away floating-point noise at integer edges.
+  function pixelRange(start, span, length, pixels) {
+    const scale = pixels / length;
+    const epsilon = 8 * Number.EPSILON * pixels;
+    const first = Math.max(0, Math.floor(start * scale + epsilon));
+    const end = Math.min(pixels, Math.ceil((start + span) * scale - epsilon));
+    return { first, count: end - first };
+  }
+  async function reprint(plan, canvas, lossless, index) {
+    const tile = plan.tiles[index];
+    if (!Number.isInteger(index) || !tile) throw Error('Unknown sheet.');
+    const x = pixelRange(tile.left, plan.x.span, plan.width, canvas.width);
+    const y = pixelRange(tile.top, plan.y.span, plan.height, canvas.height);
+    const image = await encode(canvas, lossless, {
+      left: x.first, top: y.first, width: x.count, height: y.count
+    });
+    // Do not stretch a rounded crop to the trim box. Its fractional edges
+    // are clipped in PDF space so registration matches the full poster.
+    const mmX = plan.width / canvas.width, mmY = plan.height / canvas.height;
+    const artwork = {
+      left: x.first * mmX, top: y.first * mmY,
+      width: x.count * mmX, height: y.count * mmY
+    };
+    return documentBytes(plan, [sheet(plan,tile,artwork)], image);
   }
   function proof(plan) {
     const { pw, ph, x, y } = plan;
@@ -666,10 +693,27 @@ const Press = (() => {
     } else text(14,129,'Letters mark rows from top to bottom. Numbers run left to right.',8);
     return documentBytes(plan, [value()]);
   }
-  async function encode(canvas, lossless) {
-    const {width, height} = canvas;
+  async function encode(canvas, lossless, crop = null) {
+    const {width, height} = crop || canvas;
+    const left = crop?.left ?? 0, top = crop?.top ?? 0;
     if (!lossless) {
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .97));
+      // Crop before JPEG compression: even a block on the edge must not
+      // sample off-sheet colors. No resampling or downscaled preview.
+      let source = canvas;
+      if (width !== canvas.width || height !== canvas.height) {
+        source = document.createElement('canvas');
+        source.width = width; source.height = height;
+        const ctx = source.getContext('2d', {alpha:false});
+        if (!ctx) throw Error('Insufficient memory for this sheet. Try a smaller image.');
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(canvas,left,top,width,height,0,0,width,height);
+      }
+      let blob;
+      try {
+        blob = await new Promise(resolve => source.toBlob(resolve, 'image/jpeg', .97));
+      } finally {
+        if (source !== canvas) source.width = 0;
+      }
       if (!blob || blob.type !== 'image/jpeg') throw Error('Could not encode the photo.');
       return { width, height, lossless, bytes: new Uint8Array(await blob.arrayBuffer()) };
     }
@@ -680,7 +724,7 @@ const Press = (() => {
       pull(controller) {
         if (next === height) { controller.close(); return; }
         const h = Math.min(64,height-next);
-        const rgba = ctx.getImageData(0,next,width,h).data;
+        const rgba = ctx.getImageData(left,top+next,width,h).data;
         const rgb = new Uint8Array(width*h*3);
         for (let i=0,j=0;i<rgba.length;i+=4) {
           rgb[j++] = rgba[i]; rgb[j++] = rgba[i+1]; rgb[j++] = rgba[i+2];
@@ -692,7 +736,7 @@ const Press = (() => {
     const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
     return { width, height, lossless, bytes };
   }
-  return { poster, proof, encode };
+  return { poster, reprint, proof, encode };
 })();
 if (typeof module !== 'undefined') module.exports = Press;
 </script>
@@ -1165,6 +1209,8 @@ function alpinePrint() {
     text('inspectTitle','Sheet '+t.id);
     text('pageNumber',(t.index+1)+' of '+p.count+' · '+p.paper+' '+p.direction);
     $('single').querySelector('span').textContent='Download '+t.id+' only';
+    text('reprintNote', p.count===1 ? 'This sheet contains the entire image.' :
+      'The PDF is cropped to '+t.id+(p.overlap ? ', including the '+p.overlap+' mm overlap.' : '. No overlap.'));
     $('prev').disabled=state.busy||state.active===0;
     $('next').disabled=state.busy||state.active===p.count-1;
     const canvas=$('pagePreview'),s=1400/Math.max(p.pw,p.ph);
@@ -1205,11 +1251,18 @@ function alpinePrint() {
       label.textContent='Preparing PDF…';
       try {
         const lossless=$('lossless').checked;
-        if(!state.encoded||state.encoded.lossless!==lossless)
-          state.encoded=await Press.encode(state.image,lossless);
-        const output=Press.poster(p,state.encoded,only?state.active:null);
+        const index=state.active;
+        let output;
+        if(only) {
+          // A reprint never reads or replaces the full-poster cache.
+          output=await Press.reprint(p,state.image,lossless,index);
+        } else {
+          if(!state.encoded||state.encoded.lossless!==lossless)
+            state.encoded=await Press.encode(state.image,lossless);
+          output=Press.poster(p,state.encoded);
+        }
         const stem=state.name.replace(/\.[a-z0-9]+$/i,'').replace(/[^\p{L}\p{N}_-]+/gu,'-').slice(0,75) || 'Poster';
-        const tag=only?p.tiles[state.active].id:p.x.count+'x'+p.y.count;
+        const tag=only?p.tiles[index].id:p.x.count+'x'+p.y.count;
         download(output,'Paperjig-'+stem+'-'+tag+'-'+p.paper+'.pdf');
         notice('PDF ready · Print at Actual size (100%).');
       } finally {label.textContent=normal;}

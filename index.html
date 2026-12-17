@@ -153,8 +153,8 @@
       <span id="pageNumber" aria-live="polite"></span>
       <button class="btn soft" id="next" aria-label="Next sheet"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
     </div>
-    <p class="small reprint">For reprinting, not redacting: the PDF embeds the whole image and shows only this sheet.</p>
-    <button class="btn primary" id="single"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download sheet</span></button>
+    <p id="reprintNote" class="small reprint"></p>
+    <button class="btn primary" id="single" aria-describedby="reprintNote"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download sheet</span></button>
   </dialog>
   <div class="sr" id="live" aria-live="polite" aria-atomic="true"></div>
   <div id="notice" role="status" aria-live="polite" hidden></div>

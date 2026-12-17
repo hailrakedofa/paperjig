@@ -77,9 +77,20 @@ test('all generated cases cover exactly the source with no strips or gaps', () =
   assert.ok(checked>5000);
 });
 const demoImage = { bytes: Uint8Array.from([255,216,0,128,200,13,10,255,217]), width:1, height:1 };
-test('PDF xref byte offsets and stream sizes are exact with binary content', () => {
-  const plan = Layout.plan(base);
-  for (const raw of [Press.proof(plan),Press.poster(plan,demoImage),Press.poster(plan,demoImage,5)]) {
+// The lossless path can be checked without a browser: track every strip read.
+function blankCanvas(width,height) {
+  const reads = [];
+  return {width,height,reads,getContext:()=>({
+    getImageData(x,y,w,h) {
+      reads.push([x,y,w,h]);
+      return {data:new Uint8Array(w*h*4)};
+    }
+  })};
+}
+test('PDF xref byte offsets and stream sizes are exact with binary content', async () => {
+  const plan = Layout.plan({...base,pixelsX:10,pixelsY:8});
+  const sheet = await Press.reprint(plan,blankCanvas(10,8),true,5);
+  for (const raw of [Press.proof(plan),Press.poster(plan,demoImage),sheet]) {
     const file=Buffer.from(raw).toString('latin1');
     assert.match(file,/^%PDF-1\.7/);
     assert.match(file,/\/PrintScaling \/None/);
@@ -96,15 +107,35 @@ test('PDF xref byte offsets and stream sizes are exact with binary content', () 
     }
   }
 });
-test('one XObject per document and replacement sheets retain labels', () => {
-  const plan=Layout.plan(base);
+test('one XObject per document and replacement sheets retain labels', async () => {
+  const plan=Layout.plan({...base,pixelsX:10,pixelsY:8});
   const pdf=Buffer.from(Press.poster(plan,demoImage)).toString('latin1');
   assert.equal(pdf.match(/\/Subtype \/Image/g).length,1);
   assert.equal(pdf.match(/\/Art Do/g).length,6);
-  const page=Buffer.from(Press.poster(plan,demoImage,4)).toString('latin1');
+  const canvas=blankCanvas(10,8);
+  const page=Buffer.from(await Press.reprint(plan,canvas,true,4)).toString('latin1');
+  assert.deepEqual(canvas.reads,[[3,3,4,5]]); // both trims cross a pixel
+  assert.match(page,/\/Width 4 \/Height 5 /);
   assert.match(page,/B2    \/    5 of 6/); assert.match(page,/\/Count 1 /);
-  assert.throws(()=>Press.poster(plan,demoImage,6));
+  assert.throws(()=>Press.poster(plan,demoImage,4), /reprint/);
+  for (const bad of [6,-1,null,1.5,'2'])
+    await assert.rejects(Press.reprint(plan,canvas,true,bad), /Unknown sheet/);
+  assert.equal(canvas.reads.length,1);
   assert.throws(()=>Press.poster(plan,{...demoImage,bytes:null}));
+});
+
+test('exact trim boundaries do not pull in the next pixel or read outside a strip', async () => {
+  const plan=Layout.plan({width:420,pixelsX:2835,pixelsY:75,orientation:'portrait'});
+  // The end of A1 is exactly pixel 981 (981.0000000000001 in binary64).
+  const canvas=blankCanvas(2835,75);
+  await Press.reprint(plan,canvas,true,0);
+  assert.deepEqual(canvas.reads,[[0,0,981,64],[0,64,981,11]]);
+});
+test('a single source pixel can legitimately span several sheets', async () => {
+  const plan=Layout.plan({width:550,pixelsX:1,pixelsY:1,overlap:0});
+  const canvas=blankCanvas(1,1);
+  for (const t of plan.tiles) await Press.reprint(plan,canvas,true,t.index);
+  assert.deepEqual(canvas.reads,plan.tiles.map(()=>[0,0,1,1]));
 });
 
 test('a six-sheet A4 budget can fit a slightly wider example without an extra page', () => {

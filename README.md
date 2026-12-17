@@ -29,7 +29,8 @@ Smudged the middle page of the bottom row? Choose **B2 → Download B2 only** in
 - **Paper:** A4, US Letter, A3, US Legal, A5 and Tabloid. Portrait, landscape and automatic orientation. The minimum artwork margin ranges from 10 to 30 mm. Overlap ranges from 0 to 20 mm. Short ticks indicate where the adjoining image starts. At zero overlap, join the cut edges directly.
 - **Size:** 1–500 cm on each side and at most 144 sheets. The internal geometry uses millimetres, not screen pixels or the image’s DPI metadata. Linked dimensions are rounded for display. PPI is a viewing-quality hint, not a guarantee of print sharpness. If your printer clips the marks, increase the margin and run the scale test again.
 - **Images:** up to 24 MiB, 20 megapixels and 8,192 pixels per side. Transparent pixels become white. Animated images use a single frame. The PDF uses a high-quality JPEG for photos. For diagrams, use lossless compression under **Margins & overlap**. It is selected by default for PNGs when the browser supports CompressionStream.
-- **Local processing:** no uploads, analytics, external fonts, persistent image storage or runtime dependencies. Closing the tab clears the workbench. The PDF is a separate download. It contains the full image once, clipped to each page, even in a **single-sheet reprint**. Do not use a reprint to hide sensitive areas of an image.
+- **Local processing:** no uploads, analytics, external fonts, persistent image storage or runtime dependencies. Closing the tab clears the workbench. The full poster PDF stores the entire image once, shared across all its pages.
+- **Sharing a single sheet:** use **Download B2 only** in Paperjig rather than picking a page from the full PDF. Paperjig crops the artwork before JPEG or lossless compression, keeping the same resolution and print scale. Check the overlap before sharing: repeated artwork and pixels that straddle a cut are included. This is not a redaction tool. Older reprints may contain the full image; regenerate them with the updated HTML.
 - **Test before printing:** the PDF requests no scaling, but a printer driver can override that setting. Use the test sheet before printing a large job or relying on a precise physical measurement.
 
 ## How the layout works
@@ -62,7 +63,7 @@ python -m playwright install chromium
 python tests/browser.py
 ```
 
-Set `CHROME_BIN` to use an existing Chromium executable. Pass `--screenshots` to refresh the workbench screenshot, sheet preview and [social card](docs/social.png). The suite opens the actual local files offline, checks 19 viewport widths, imports generated image fixtures, downloads PDFs and renders their pages independently. It checks the scale bars, seams, pixel colors, replacement sheet, 144-sheet limit and more. Touch emulation is not a physical phone test; digital PDF checks do not replace a print test.
+Set `CHROME_BIN` to use an existing Chromium executable. Pass `--screenshots` to refresh the workbench screenshot, sheet preview and [social card](docs/social.png). The suite opens the actual local files offline, checks 19 viewport widths, imports generated image fixtures, downloads PDFs and renders their pages independently. It checks the scale bars, seams, 144-sheet limit and the actual pixels in every A4 reprint. On a synthetic Letter job, changing all artwork outside one sheet must leave that sheet’s PDF byte-identical in both compression modes. Touch emulation is not a physical phone test; digital PDF checks do not replace a print test.
 
 ## Share
 

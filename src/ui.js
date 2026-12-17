@@ -316,6 +316,8 @@
     text('inspectTitle','Sheet '+t.id);
     text('pageNumber',(t.index+1)+' of '+p.count+' · '+p.paper+' '+p.direction);
     $('single').querySelector('span').textContent='Download '+t.id+' only';
+    text('reprintNote', p.count===1 ? 'This sheet contains the entire image.' :
+      'The PDF is cropped to '+t.id+(p.overlap ? ', including the '+p.overlap+' mm overlap.' : '. No overlap.'));
     $('prev').disabled=state.busy||state.active===0;
     $('next').disabled=state.busy||state.active===p.count-1;
     const canvas=$('pagePreview'),s=1400/Math.max(p.pw,p.ph);
@@ -356,11 +358,18 @@
       label.textContent='Preparing PDF…';
       try {
         const lossless=$('lossless').checked;
-        if(!state.encoded||state.encoded.lossless!==lossless)
-          state.encoded=await Press.encode(state.image,lossless);
-        const output=Press.poster(p,state.encoded,only?state.active:null);
+        const index=state.active;
+        let output;
+        if(only) {
+          // A reprint never reads or replaces the full-poster cache.
+          output=await Press.reprint(p,state.image,lossless,index);
+        } else {
+          if(!state.encoded||state.encoded.lossless!==lossless)
+            state.encoded=await Press.encode(state.image,lossless);
+          output=Press.poster(p,state.encoded);
+        }
         const stem=state.name.replace(/\.[a-z0-9]+$/i,'').replace(/[^\p{L}\p{N}_-]+/gu,'-').slice(0,75) || 'Poster';
-        const tag=only?p.tiles[state.active].id:p.x.count+'x'+p.y.count;
+        const tag=only?p.tiles[index].id:p.x.count+'x'+p.y.count;
         download(output,'Paperjig-'+stem+'-'+tag+'-'+p.paper+'.pdf');
         notice('PDF ready · Print at Actual size (100%).');
       } finally {label.textContent=normal;}

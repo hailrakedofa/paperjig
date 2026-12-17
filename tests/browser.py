@@ -53,14 +53,24 @@ def verify_poster(doc, png=False, only=None):
         assert f"{TILES[index]} / {index+1} of 6" in caption, caption
         assert "8 mm overlap" in caption and "PRINT AT 100%" in caption
         (image,) = page.get_images()
-        assert image[2:4] == ((500, 400) if png else (3300, 2640))
+        width, height = (500, 400) if png else (3300, 2640)
+        left, top, right, bottom = 0, 0, width, height
+        if only is not None:
+            # Fixed reference windows for the 55 x 44 cm, 8 mm overlap job.
+            if png:
+                left, right = [(0, 172), (164, 336), (328, 500)][col]
+                top, bottom = [(0, 204), (196, 400)][row]
+            else:
+                left, top = col * 1084, row * 1296
+                right, bottom = left + 1132, top + 1344
+        assert image[2:4] == (right - left, bottom - top)
         assert image[-1] == ("FlateDecode" if png else "DCTDecode")
         resource_ids.add(image[0])
         (placed,) = page.get_image_rects(image[0])
-        near(placed.width * MM, 550)
-        near(placed.height * MM, 440)
-        near(placed.x0 * MM, margin_x - col * (span_x - 8))
-        near(placed.y0 * MM, margin_y - row * (span_y - 8))
+        near(placed.width * MM, (right - left) * 550 / width)
+        near(placed.height * MM, (bottom - top) * 440 / height)
+        near(placed.x0 * MM, margin_x - col * (span_x - 8) + left * 550 / width)
+        near(placed.y0 * MM, margin_y - row * (span_y - 8) + top * 440 / height)
         crop = re.search(rb"([0-9. ]+) re W n", page.read_contents())
         assert crop
         for value, expected in zip(crop.group(1).split(), (margin_x, margin_y, span_x, span_y)):
@@ -78,8 +88,10 @@ def verify_poster(doc, png=False, only=None):
     assert len(resource_ids) == 1
     if png:
         raw = doc.xref_stream(resource_ids.pop())
-        assert len(raw) == 500 * 400 * 3
-        assert raw[:3] == b'\xff\xff\xff'  # transparent corner is printed white
+        with Image.open(io.BytesIO(fixture()['buffer'])) as source:
+            white = Image.new('RGB', source.size, 'white')
+            white.paste(source, mask=source.getchannel('A'))
+        assert raw == white.crop((left, top, right, bottom)).tobytes()
 
 
 def verify_proof(doc, size, assembly):
@@ -97,6 +109,73 @@ def verify_proof(doc, size, assembly):
     for block in page.get_text("blocks"):
         assert page.rect.contains(fitz.Rect(block[:4]))
     page.get_pixmap()
+
+
+def verify_isolation(page, download):
+    """Change every pixel outside B2. Neither reprint may change, even in JPEG mode."""
+    page.click('summary')
+    page.fill('#overlap', '0')
+    page.select_option('#paper', 'Letter')
+    page.click('#landscape')
+    page.fill('#width', '60')
+    posters, reprints = [], []
+    # A 3 x 2 grid of 259 x 251 px on landscape Letter. Non-JPEG-aligned
+    # boundaries force the encoder to handle partial edge blocks.
+    tile = Image.new('RGB', (259, 251), (253, 235, 30))
+    tile.paste((28, 70, 192), (3, 5, 257, 249))
+    for variant in (0, 1):
+        source = Image.new('RGB', (777, 502))
+        for i, color in enumerate(('red', 'lime', 'blue', 'cyan', 'black', 'magenta')):
+            row, col = divmod(i, 3)
+            block = Image.new('RGB', tile.size, color)
+            if variant:
+                block = Image.eval(block, lambda x: 255 - x)
+            source.paste(tile if i == 4 else block, (259 * col, 251 * row))
+        buf = io.BytesIO()
+        source.save(buf, format='PNG')
+        name = f'Tiles-{variant}.png'
+        page.set_input_files('#file', {'name': name, 'mimeType': 'image/png', 'buffer': buf.getvalue()})
+        expect(page.locator('#filename')).to_have_text(name)
+        assert page.inner_text('#layout') == '3 across × 2 down · landscape'
+        with download(page, '#save', '3x2-Letter.pdf') as full:
+            assert full.page_count == 6
+            assert full[0].get_images()[0][2:4] == source.size
+            posters.append(Path(full.name).read_bytes())
+
+        outputs = []
+        for lossless in (True, False):
+            page.set_checked('#lossless', lossless)
+            page.click('#pieces button:nth-child(5)')
+            assert page.inner_text('#reprintNote') == 'The PDF is cropped to B2. No overlap.'
+            with download(page, '#single', 'B2-Letter.pdf') as doc:
+                assert doc.page_count == 1 and not doc.embfile_count()
+                sheet = doc[0]
+                near(sheet.rect.width * MM, 279.4)
+                near(sheet.rect.height * MM, 215.9)
+                assert 'B2' in sheet.get_text() and len(sheet.get_drawings()) == 8
+                (image,) = sheet.get_images()
+                assert image[2:4] == tile.size
+                assert image[-1] == ('FlateDecode' if lossless else 'DCTDecode')
+                assert [i for i in range(1, doc.xref_length())
+                        if doc.xref_get_key(i, 'Subtype')[1] == '/Image'] == [image[0]]
+                (placed,) = sheet.get_image_rects(image[0])
+                near(placed.width * MM, 200)
+                near(placed.height * MM, 200 * 251 / 259)
+                if lossless:
+                    assert doc.xref_stream(image[0]) == tile.tobytes()
+                else:
+                    rgb = fitz.Pixmap(doc, image[0]).pixel(129, 125)
+                    assert max(abs(a - b) for a, b in zip(rgb, tile.getpixel((129, 125)))) < 5
+                outputs.append(Path(doc.name).read_bytes())
+            page.keyboard.press('Escape')
+        reprints.append(outputs)
+        # Reprinting in either mode must not replace the full-image cache.
+        page.check('#lossless')
+        with download(page, '#save', '3x2-Letter.pdf') as full:
+            assert Path(full.name).read_bytes() == posters[-1]
+    assert posters[0] != posters[1]
+    assert reprints[0] == reprints[1]
+    print('✓ Zero overlap: changing every off-sheet pixel leaves both B2 PDFs byte-identical')
 
 
 def exercise(browser, out, screenshots):
@@ -174,7 +253,9 @@ def exercise(browser, out, screenshots):
     assert desktop.inner_text('#inspectTitle') == 'Sheet B2'
     desktop.keyboard.press('ArrowRight')
     assert desktop.is_disabled('#next')
+    assert 'cropped to B3' in desktop.inner_text('#reprintNote')
     desktop.keyboard.press('ArrowLeft')
+    assert desktop.inner_text('#reprintNote') == 'The PDF is cropped to B2, including the 8 mm overlap.'
     with download(desktop, '#single', 'Alpine-B2-A4.pdf') as doc:
         verify_poster(doc, only=4)
     desktop.keyboard.press('Escape')
@@ -227,6 +308,11 @@ def exercise(browser, out, screenshots):
     desktop.fill('#limit', '1')
     desktop.keyboard.press('Enter')
     assert desktop.inner_text('#count') == '1 sheet'
+    desktop.click('#pieces button:first-child')
+    assert 'entire image' in desktop.inner_text('#reprintNote')
+    with download(desktop, '#single', 'Alpine-A1-A4.pdf') as doc:
+        assert doc.page_count == 1 and doc[0].get_images()[0][2:4] == (3300, 2640)
+    desktop.keyboard.press('Escape')
     desktop.click('#fit')
     desktop.fill('#limit','144')
     desktop.click('#applyFit')
@@ -252,6 +338,12 @@ def exercise(browser, out, screenshots):
     assert 'Low resolution' in desktop.inner_text('#dpi')
     with download(desktop, '#save', 'Test-chart-3x2-A4.pdf') as doc:
         verify_poster(doc, png=True)
+    for index, label in enumerate(TILES):
+        desktop.click(f'#pieces button:nth-child({index+1})')
+        with download(desktop, '#single', f'Test-chart-{label}-A4.pdf') as doc:
+            verify_poster(doc, png=True, only=index)
+        desktop.keyboard.press('Escape')
+    print("✓ Every lossless A4 reprint matches its exact source pixels and physical placement")
     # A 12 × 12 layout at the precise physical boundary. This fixture is
     # untextured so its full-resolution lossless image should be very small.
     desktop.set_input_files('#file',fixture(size=(548,809)))
@@ -268,6 +360,14 @@ def exercise(browser, out, screenshots):
         assert len({page.get_images()[0][0] for page in doc}) == 1
         for i in [0, 77, 143]:
             doc[i].get_pixmap()
+    desktop.focus('button.tile:last-child')
+    desktop.keyboard.press('Enter')
+    with download(desktop, '#single', 'L12-A4.pdf') as doc:
+        assert doc.page_count == 1 and 'L12' in doc[0].get_text()
+        (image,) = doc[0].get_images()
+        assert image[2:4] == (48, 70)
+        assert doc.xref_stream(image[0]) == b'\xff' * (48 * 70 * 3)
+    desktop.keyboard.press('Escape')
     desktop.fill('#width','219.21')
     assert desktop.is_disabled('#save')
     desktop.click('#reset')
@@ -332,7 +432,14 @@ def exercise(browser, out, screenshots):
     assert source.is_disabled('#lossless') and not source.is_checked('#lossless')
     with download(source, '#save', 'Test-chart-3x2-A4.pdf') as doc:
         assert doc.page_count == 6 and doc[0].get_images()[0][-1] == 'DCTDecode'
+    source.click('#pieces button:first-child')
+    with download(source, '#single', 'Test-chart-A1-A4.pdf') as doc:
+        (image,) = doc[0].get_images()
+        assert image[2:4] == (172, 204) and image[-1] == 'DCTDecode'
     source.context.close()
+    isolation = open_app()
+    verify_isolation(isolation, download)
+    isolation.context.close()
     if screenshots:
         card = browser.new_page(offline=True, viewport={'width':1280,'height':640})
         card.goto((ROOT/'tools'/'social.html').as_uri())
